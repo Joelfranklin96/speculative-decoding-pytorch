@@ -3,7 +3,8 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Speculative Decoding from Scratch in PyTorch — Built on Deep-ML</title>
+  <title>Speculative Decoding in PyTorch</title>
+  <meta name="description" content="A from-scratch implementation of speculative decoding, n-gram drafting and Medusa self-speculation in PyTorch, with measured throughput and distributional correctness tests.">
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">
   <style>
   @media (prefers-color-scheme: dark) {
@@ -14,7 +15,6 @@
       --border: #27272a;
       --text: #fafafa;
       --text-muted: #a1a1a6;
-      --accent: #fafafa;
     }
   }
   :root {
@@ -24,7 +24,6 @@
     --border: #e4e4e7;
     --text: #18181b;
     --text-muted: #71717a;
-    --accent: #18181b;
     --mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
     --sans: Inter, ui-sans-serif, system-ui, -apple-system, sans-serif;
   }
@@ -55,9 +54,7 @@
     justify-content: center;
     transition: all 0.2s ease;
   }
-  .theme-toggle:hover {
-    border-color: var(--text);
-  }
+  .theme-toggle:hover { border-color: var(--text); }
   .theme-toggle svg {
     width: 20px;
     height: 20px;
@@ -68,12 +65,13 @@
 
   .hero {
     position: relative;
-    min-height: 600px;
+    min-height: 460px;
     display: flex;
     align-items: center;
     justify-content: center;
     overflow: hidden;
     background: linear-gradient(135deg, var(--surface) 0%, var(--surface-alt) 100%);
+    padding: 96px 24px;
   }
   .hero::before {
     content: '';
@@ -91,6 +89,7 @@
     position: relative;
     z-index: 2;
     text-align: center;
+    max-width: 760px;
     animation: fadeInUp 0.8s ease-out;
   }
   @keyframes fadeInUp {
@@ -99,23 +98,40 @@
   }
   .hero h1 {
     font-family: var(--mono);
-    font-size: 48px;
+    font-size: 44px;
     font-weight: 700;
     margin: 0;
     letter-spacing: -0.02em;
     line-height: 1.2;
   }
+  .hero p {
+    color: var(--text-muted);
+    font-size: 18px;
+    margin: 24px auto 0;
+  }
+  .hero-links {
+    margin-top: 32px;
+    display: flex;
+    gap: 12px;
+    justify-content: center;
+    flex-wrap: wrap;
+  }
+  .hero-links a {
+    font-family: var(--mono);
+    font-size: 13px;
+    text-decoration: none;
+    color: var(--text);
+    border: 1px solid var(--border);
+    background: var(--bg);
+    border-radius: 8px;
+    padding: 10px 18px;
+    transition: border-color 0.2s ease;
+  }
+  .hero-links a:hover { border-color: var(--text); }
 
   .wrap { max-width: 900px; margin: 0 auto; padding: 96px 24px; }
 
-  .section {
-    scroll-margin-top: 100px;
-    animation: fadeIn 0.6s ease-out;
-  }
-  @keyframes fadeIn {
-    from { opacity: 0; }
-    to { opacity: 1; }
-  }
+  .section { scroll-margin-top: 100px; margin-bottom: 96px; }
   .section-title {
     font-family: var(--mono);
     font-size: 14px;
@@ -125,59 +141,83 @@
     margin: 0 0 32px;
     font-weight: 600;
   }
-  .input-section {
-    background: var(--surface);
-    border: 1px solid var(--border);
-    border-radius: 12px;
-    padding: 32px;
-    margin-bottom: 64px;
-  }
-  .output-section {
-    background: var(--surface);
-    border: 1px solid var(--border);
-    border-radius: 12px;
-    padding: 32px;
-    margin-bottom: 96px;
-    min-height: 100px;
-  }
+  .section p { color: var(--text-muted); }
+  .section p strong { color: var(--text); font-weight: 600; }
 
-  .how-section { margin-bottom: 96px; }
-  .part-reveal {
-    margin-bottom: 48px;
-    animation: slideInLeft 0.6s ease-out;
+  .metric-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+    gap: 16px;
+    margin-bottom: 40px;
   }
-  @keyframes slideInLeft {
-    from { opacity: 0; transform: translateX(-20px); }
-    to { opacity: 1; transform: translateX(0); }
-  }
-  .part-title {
-    font-family: var(--mono);
-    font-size: 16px;
-    font-weight: 600;
-    margin: 0 0 16px;
-    color: var(--text);
-  }
-  .part-description {
-    color: var(--text-muted);
-    margin-bottom: 24px;
-    line-height: 1.7;
-  }
-  .diagram-container {
+  .metric {
     background: var(--surface);
     border: 1px solid var(--border);
     border-radius: 12px;
     padding: 24px;
-    margin-bottom: 24px;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    min-height: 250px;
   }
-  .diagram-container svg {
-    max-width: 100%;
-    height: auto;
+  .metric .value {
+    font-family: var(--mono);
+    font-size: 30px;
+    font-weight: 700;
+    display: block;
+    line-height: 1.2;
+  }
+  .metric .label {
+    color: var(--text-muted);
+    font-size: 13px;
+    margin-top: 8px;
+    display: block;
+  }
+
+  table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 14px;
+    margin-bottom: 24px;
+  }
+  th, td {
+    text-align: left;
+    padding: 12px 16px;
+    border-bottom: 1px solid var(--border);
+  }
+  th {
+    font-family: var(--mono);
+    font-size: 12px;
+    text-transform: uppercase;
+    letter-spacing: 0.06em;
+    color: var(--text-muted);
+    font-weight: 600;
+  }
+  td.num { font-family: var(--mono); }
+
+  pre {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    padding: 20px 24px;
+    overflow-x: auto;
+    font-family: var(--mono);
+    font-size: 13px;
+    line-height: 1.7;
     color: var(--text);
   }
+  code { font-family: var(--mono); font-size: 0.92em; }
+
+  .card {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    padding: 28px 32px;
+    margin-bottom: 20px;
+  }
+  .card h3 {
+    font-family: var(--mono);
+    font-size: 15px;
+    font-weight: 600;
+    margin: 0 0 12px;
+  }
+  .card p { margin: 0; line-height: 1.7; }
 
   .footer {
     text-align: center;
@@ -186,10 +226,7 @@
     color: var(--text-muted);
     font-size: 13px;
   }
-  .footer a {
-    color: var(--text);
-    text-decoration: none;
-  }
+  .footer a { color: var(--text); text-decoration: none; }
 </style>
 </head>
 <body>
@@ -197,46 +234,156 @@
     <svg viewBox="0 0 24 24"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg>
   </button>
 
-  <section class="hero" id="hero">
+  <section class="hero">
     <div class="hero-content">
-      <h1>Speculative Decoding from Scratch in PyTorch</h1>
+      <h1>Speculative Decoding in PyTorch</h1>
+      <p>
+        Four decoders built from scratch over the same transformer — autoregressive, draft-target
+        speculation, n-gram drafting and Medusa self-speculation — measured on throughput,
+        acceptance rate and distributional correctness.
+      </p>
+      <div class="hero-links">
+        <a href="https://github.com/Joelfranklin96/speculative-decoding-pytorch">Source on GitHub</a>
+        <a href="https://arxiv.org/abs/2211.17192">Leviathan et al. 2022</a>
+        <a href="https://arxiv.org/abs/2401.10774">Medusa 2024</a>
+      </div>
     </div>
   </section>
 
   <div class="wrap">
-    
 
-    <section class="section how-section" id="how-section">
-      <h2 class="section-title">How it was built</h2>
-      
-            <div class="part-reveal" style="opacity: 1">
-              <h3 class="part-title">Part 1: A Target Worth Speculating For</h3>
-              <p class="part-description">Build a synthetic language, a small causal transformer with a KV cache, and the plain one-token-per-pass decode loop that every speculative method is measured against.</p>
-              
-            </div>
-          
-            <div class="part-reveal" style="opacity: 1">
-              <h3 class="part-title">Part 2: Draft-Target Speculation</h3>
-              <p class="part-description">Draft with the small model, verify with the big one in a single pass, and prove with a distribution test that the exact rejection rule leaves the target&#39;s output untouched.</p>
-              
-            </div>
-          
-            <div class="part-reveal" style="opacity: 1">
-              <h3 class="part-title">Part 3: N-gram Speculation</h3>
-              <p class="part-description">Replace the neural draft with a lookup table fitted on a corpus or on the prompt itself, a drafter that costs nothing per token, and measure what it buys.</p>
-              
-            </div>
-          
-            <div class="part-reveal" style="opacity: 1">
-              <h3 class="part-title">Part 4: Self-Speculation and the Speedup Table</h3>
-              <p class="part-description">Put extra prediction heads on the target&#39;s own hidden state so it drafts for itself, then put every method&#39;s measured acceptance into the speedup table the book&#39;s simulator computes.</p>
-              
-            </div>
-          
+    <section class="section">
+      <h2 class="section-title">The idea</h2>
+      <p>
+        Autoregressive decoding is memory-bandwidth bound: every token costs a full forward pass no
+        matter how predictable it is. Speculative decoding proposes <code>&gamma;</code> tokens with a
+        cheap drafter, scores all of them in a <strong>single</strong> target pass, and accepts a
+        prefix of the proposal with a rejection rule that leaves the target's output distribution
+        exactly unchanged.
+      </p>
+      <p>
+        A draft token <code>x</code> proposed with probability <code>q(x)</code> is accepted with
+        probability <code>min(1, p(x)/q(x))</code>. On the first rejection the token is resampled from
+        the normalized residual <code>max(0, p - q)</code>; if the whole draft survives, a bonus token
+        comes free from the distribution the target pass already produced. Each pass therefore emits
+        between 1 and <code>&gamma; + 1</code> tokens while remaining a valid sampler from the target.
+      </p>
+    </section>
+
+    <section class="section">
+      <h2 class="section-title">Measured results</h2>
+      <div class="metric-grid">
+        <div class="metric">
+          <span class="value">1.81</span>
+          <span class="label">tokens per target pass, draft-target speculation at &gamma; = 4</span>
+        </div>
+        <div class="metric">
+          <span class="value">0.005</span>
+          <span class="label">total variation from the exact target distribution after verification</span>
+        </div>
+        <div class="metric">
+          <span class="value">0.906</span>
+          <span class="label">total variation when every draft token is accepted unverified</span>
+        </div>
+      </div>
+
+      <table>
+        <thead>
+          <tr>
+            <th>Decoder</th>
+            <th>Drafter</th>
+            <th>Tokens / pass</th>
+            <th>Acceptance</th>
+            <th>Simulated speedup</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr><td>Autoregressive</td><td>&mdash;</td><td class="num">1.00</td><td class="num">&mdash;</td><td class="num">1.00&times;</td></tr>
+          <tr><td>Draft-target</td><td>smaller transformer</td><td class="num">1.81</td><td class="num">0.46</td><td class="num">1.37&times;</td></tr>
+          <tr><td>N-gram</td><td>4-gram count table</td><td class="num">1.60</td><td class="num">0.39</td><td class="num">1.60&times;</td></tr>
+          <tr><td>Medusa</td><td>4 self-prediction heads</td><td class="num">1.67</td><td class="num">0.41</td><td class="num">1.54&times;</td></tr>
+        </tbody>
+      </table>
+      <p>
+        Speedup charges each drafted token at 0.08 target passes for the neural drafter, 0.00 for the
+        n-gram table and 0.02 for a Medusa head. <strong>Raw tokens per pass is the wrong
+        objective</strong>: the neural drafter wins on acceptance and loses on net speedup, while the
+        free count table wins the workload outright.
+      </p>
+    </section>
+
+    <section class="section">
+      <h2 class="section-title">Correctness is measured, not assumed</h2>
+      <p>
+        The benchmark searches the corpus for the prefix where the draft and target disagree most
+        (total variation 0.905), then samples thousands of first tokens through the full
+        draft-and-verify loop and compares the empirical histogram against the target's exact
+        distribution.
+      </p>
+      <pre>distribution check at the prefix where draft and target disagree most:
+  Total Variation (TV) of draft vs target = 0.905
+  TV of verified speculative samples vs target = 0.005
+  TV of accept-everything samples vs target = 0.906
+
+acceptance and tokens per pass by draft length:
+  gamma 1: acceptance 0.49, 1.49 tokens per pass (formula 1.49)
+  gamma 2: acceptance 0.42, 1.61 tokens per pass (formula 1.60)
+  gamma 4: acceptance 0.46, 1.81 tokens per pass (formula 1.80)
+  gamma 8: acceptance 0.46, 1.83 tokens per pass (formula 1.84)</pre>
+      <p>
+        Verification holds the output to within 0.005 TV of the target even with a drafter this bad,
+        and measured throughput tracks the geometric prediction
+        <code>(1 - &alpha;<sup>&gamma;+1</sup>) / (1 - &alpha;)</code> to within 0.01 across every
+        draft length.
+      </p>
+    </section>
+
+    <section class="section">
+      <h2 class="section-title">What is implemented</h2>
+
+      <div class="card">
+        <h3>KV-cached transformer</h3>
+        <p>
+          A decoder-only model whose forward pass accepts and returns a per-layer key/value cache and
+          offsets positional embeddings by the cached length, so incremental decoding appends one
+          column of keys and values per step. A test asserts cached decoding matches a full forward
+          pass to 1e-5.
+        </p>
+      </div>
+
+      <div class="card">
+        <h3>Exact rejection sampling</h3>
+        <p>
+          The verifier accepts, resamples from the residual distribution and draws the bonus token in
+          one routine shared by every speculative decoder, which is why all three variants inherit the
+          same exactness guarantee.
+        </p>
+      </div>
+
+      <div class="card">
+        <h3>Interchangeable drafters</h3>
+        <p>
+          The neural draft model, the smoothed n-gram table and the Medusa heads all expose the same
+          <code>f(prefix, &gamma;) &rarr; (ids, probs)</code> interface, so the speculative loop is
+          written once and reused across all of them.
+        </p>
+      </div>
+
+      <div class="card">
+        <h3>Medusa self-speculation</h3>
+        <p>
+          Extra MLP heads trained on the frozen target's hidden states predict tokens two through
+          <code>k+1</code> ahead, so the hidden state from the previous pass drafts the next round for
+          almost nothing and no second model is needed.
+        </p>
+      </div>
     </section>
 
     <footer class="footer">
-      <p>Built by <strong>@Joelfranklin96</strong> on <a href="https://deep-ml.com" target="_blank">Deep-ML</a></p>
+      <p>
+        Built by <a href="https://github.com/Joelfranklin96">Joel Franklin</a> &middot;
+        <a href="https://github.com/Joelfranklin96/speculative-decoding-pytorch">speculative-decoding-pytorch</a>
+      </p>
     </footer>
   </div>
 
@@ -254,10 +401,6 @@
       document.documentElement.style.colorScheme = isDark ? 'dark' : 'light';
     }
     initTheme();
-    window.scrollToOutput = function() {
-      const output = document.getElementById('output-section');
-      output?.scrollIntoView({ behavior: 'smooth', block: 'start' });
-    };
   </script>
 </body>
 </html>
